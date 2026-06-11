@@ -2,7 +2,7 @@ import { Search, MapPin, FileText } from 'lucide-react';
 import { useState, useMemo } from 'react';
 import useStore from '@/store/useStore';
 import type { Device } from '@/types';
-import { formatDateTime } from '@/utils/dateUtils';
+import { formatDateTime, getDeviceAvailability } from '@/utils/dateUtils';
 import Navbar from '@/components/Navbar';
 import DeviceCard from '@/components/DeviceCard';
 import Modal from '@/components/Modal';
@@ -28,10 +28,10 @@ const DeviceList = () => {
       const matchesType = typeFilter === 'all' || device.typeId === typeFilter;
 
       const deviceBookings = bookings.filter(b => b.deviceId === device.id);
-      const isAvailable = !deviceBookings.some(b => b.status === 'pending' || b.status === 'active');
+      const availability = getDeviceAvailability(deviceBookings);
       const matchesStatus = statusFilter === 'all' ||
-        (statusFilter === 'available' && isAvailable) ||
-        (statusFilter === 'in-use' && !isAvailable);
+        (statusFilter === 'available' && availability.isAvailableNow) ||
+        (statusFilter === 'in-use' && !availability.isAvailableNow);
 
       return matchesSearch && matchesType && matchesStatus;
     });

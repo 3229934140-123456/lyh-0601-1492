@@ -38,7 +38,7 @@ const MyBookings = () => {
     const checkReminders = () => {
       const newReminders: { booking: Booking; message: string }[] = [];
       myBookings.forEach(booking => {
-        const reminder = getBookingReminderText(booking);
+        const reminder = getBookingReminderText(booking, settings.returnReminderMinutes);
         if (reminder) {
           newReminders.push({ booking, message: reminder });
         }
@@ -49,7 +49,7 @@ const MyBookings = () => {
     checkReminders();
     const interval = setInterval(checkReminders, 60000);
     return () => clearInterval(interval);
-  }, [myBookings]);
+  }, [myBookings, settings.returnReminderMinutes]);
 
   const tabs = [
     { value: 'all', label: '全部' },

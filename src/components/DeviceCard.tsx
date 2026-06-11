@@ -1,7 +1,7 @@
-import { MapPin, Clock, Calendar, Info } from 'lucide-react';
+import { MapPin, Clock, Calendar, Info, CheckCircle, Clock3 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { Device, Booking, DeviceType } from '@/types';
-import { formatDateTime } from '@/utils/dateUtils';
+import { formatDateTime, formatTime, getDeviceAvailability } from '@/utils/dateUtils';
 import Button from './Button';
 
 interface DeviceCardProps {
@@ -13,17 +13,43 @@ interface DeviceCardProps {
 
 const DeviceCard = ({ device, deviceType, bookings, onViewDetail }: DeviceCardProps) => {
   const navigate = useNavigate();
+  const availability = getDeviceAvailability(bookings);
 
-  const activeBookings = bookings.filter(b => b.status === 'pending' || b.status === 'active');
-  const isAvailable = activeBookings.length === 0;
+  const getStatusDisplay = () => {
+    if (availability.isAvailableNow) {
+      if (availability.nextBooking) {
+        const nextStart = new Date(availability.nextBooking.startTime);
+        const now = new Date();
+        const diffMinutes = Math.floor((nextStart.getTime() - now.getTime()) / 60000);
+        if (diffMinutes < 60) {
+          return {
+            label: `空闲中（${diffMinutes}分钟后有预约）`,
+            className: 'bg-yellow-100 text-yellow-700',
+            icon: Clock3,
+          };
+        }
+        return {
+          label: '立即可用',
+          className: 'bg-green-100 text-green-700',
+          icon: CheckCircle,
+        };
+      }
+      return {
+        label: '立即可用',
+        className: 'bg-green-100 text-green-700',
+        icon: CheckCircle,
+      };
+    } else {
+      return {
+        label: '使用中',
+        className: 'bg-orange-100 text-orange-700',
+        icon: Clock,
+      };
+    }
+  };
 
-  const nextAvailableTime = (() => {
-    const now = new Date();
-    const futureBookings = bookings
-      .filter(b => b.status === 'pending' && new Date(b.startTime) > now)
-      .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
-    return futureBookings[0]?.startTime;
-  })();
+  const statusDisplay = getStatusDisplay();
+  const StatusIcon = statusDisplay.icon;
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden hover:shadow-lg transition-all duration-300 hover:-translate-y-0.5 group">
@@ -41,13 +67,10 @@ const DeviceCard = ({ device, deviceType, bookings, onViewDetail }: DeviceCardPr
         )}
         <div className="absolute top-3 right-3">
           <span
-            className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${
-              isAvailable
-                ? 'bg-green-100 text-green-700'
-                : 'bg-yellow-100 text-yellow-700'
-            }`}
+            className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${statusDisplay.className}`}
           >
-            {isAvailable ? '可用' : '使用中'}
+            <StatusIcon size={12} className="mr-1" />
+            {statusDisplay.label}
           </span>
         </div>
         {deviceType && (
@@ -72,10 +95,26 @@ const DeviceCard = ({ device, deviceType, bookings, onViewDetail }: DeviceCardPr
             <Clock size={16} className="mr-2 text-gray-400" />
             <span>最长借用 {device.maxBorrowHours} 小时</span>
           </div>
-          {nextAvailableTime && (
-            <div className="flex items-center text-sm text-gray-600">
-              <Calendar size={16} className="mr-2 text-gray-400" />
-              <span>下次可用 {formatDateTime(nextAvailableTime, 'MM-dd HH:mm')}</span>
+          {availability.currentBooking && (
+            <div className="flex items-center text-sm text-orange-600">
+              <Clock size={16} className="mr-2 text-orange-400" />
+              <span>
+                当前使用中，{formatTime(availability.currentBooking.endTime)} 后可用
+              </span>
+            </div>
+          )}
+          {availability.nextBooking && availability.isAvailableNow && (
+            <div className="flex items-center text-sm text-yellow-600">
+              <Calendar size={16} className="mr-2 text-yellow-400" />
+              <span>
+                下一段占用：{formatDateTime(availability.nextBooking.startTime, 'MM-dd HH:mm')}
+              </span>
+            </div>
+          )}
+          {!availability.currentBooking && !availability.nextBooking && (
+            <div className="flex items-center text-sm text-green-600">
+              <CheckCircle size={16} className="mr-2 text-green-400" />
+              <span>暂无预约，可立即借用</span>
             </div>
           )}
         </div>

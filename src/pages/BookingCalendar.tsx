@@ -1,10 +1,10 @@
-import { Calendar, Clock, ChevronLeft, ChevronRight, AlertCircle, CheckCircle, User } from 'lucide-react';
-import { useState, useMemo, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Calendar, Clock, ChevronLeft, ChevronRight, AlertCircle, CheckCircle, User, ExternalLink } from 'lucide-react';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { parseISO, isSameDay, startOfMonth, endOfMonth, isToday } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 import useStore from '@/store/useStore';
-import type { CalendarView } from '@/types';
+import type { CalendarView, Booking } from '@/types';
 import {
   formatDate,
   formatTime,
@@ -26,18 +26,31 @@ import StatusBadge from '@/components/StatusBadge';
 const BookingCalendar = () => {
   const { devices, bookings, unavailableDates, currentUser, settings, departments, addBooking } = useStore();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const deviceIdParam = searchParams.get('deviceId');
+  const dayViewRef = useRef<HTMLDivElement>(null);
 
   const [selectedDevice, setSelectedDevice] = useState(deviceIdParam || '');
   const [view, setView] = useState<CalendarView>('week');
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-  const [selectedStartTime, setSelectedStartTime] = useState<string>('');
-  const [selectedEndTime, setSelectedEndTime] = useState<string>('');
+  const [currentDate, setCurrentDate] = useState(() => {
+    const saved = localStorage.getItem('calendar-current-date');
+    return saved ? new Date(saved) : new Date();
+  });
+  const [selectedDate, setSelectedDate] = useState<Date | null>(() => {
+    const saved = localStorage.getItem('calendar-selected-date');
+    return saved ? new Date(saved) : null;
+  });
+  const [selectedStartTime, setSelectedStartTime] = useState<string>(() => {
+    return localStorage.getItem('calendar-start-time') || '';
+  });
+  const [selectedEndTime, setSelectedEndTime] = useState<string>(() => {
+    return localStorage.getItem('calendar-end-time') || '';
+  });
   const [purpose, setPurpose] = useState('');
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
+  const [lastBooking, setLastBooking] = useState<Booking | null>(null);
 
   const weekDays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const hours = Array.from({ length: 13 }, (_, i) => i + 8);
@@ -47,6 +60,41 @@ const BookingCalendar = () => {
       setSelectedDevice(deviceIdParam);
     }
   }, [deviceIdParam]);
+
+  useEffect(() => {
+    localStorage.setItem('calendar-current-date', currentDate.toISOString());
+  }, [currentDate]);
+
+  useEffect(() => {
+    if (selectedDate) {
+      localStorage.setItem('calendar-selected-date', selectedDate.toISOString());
+    }
+  }, [selectedDate]);
+
+  useEffect(() => {
+    if (selectedStartTime) {
+      localStorage.setItem('calendar-start-time', selectedStartTime);
+    }
+  }, [selectedStartTime]);
+
+  useEffect(() => {
+    if (selectedEndTime) {
+      localStorage.setItem('calendar-end-time', selectedEndTime);
+    }
+  }, [selectedEndTime]);
+
+  useEffect(() => {
+    if (view === 'day' && dayViewRef.current) {
+      const now = new Date();
+      const currentHour = now.getHours();
+      const scrollHour = Math.max(8, Math.min(currentHour, 19));
+      const slotIndex = (scrollHour - 8) * 2;
+      const slotElement = dayViewRef.current.querySelector(`[data-slot-index="${slotIndex}"]`);
+      if (slotElement) {
+        slotElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  }, [view, currentDate]);
 
   const deviceBookings = useMemo(() => {
     if (!selectedDevice) return [];
@@ -61,9 +109,9 @@ const BookingCalendar = () => {
   }, [selectedDevice, selectedStartTime, selectedEndTime, bookings, unavailableDates]);
 
   const timeSlots = useMemo(() => {
-    if (!selectedDate) return [];
-    return generateTimeSlots(selectedDate);
-  }, [selectedDate]);
+    const dateToUse = selectedDate || currentDate;
+    return generateTimeSlots(dateToUse);
+  }, [selectedDate, currentDate]);
 
   const navigateDate = (direction: number) => {
     const newDate = new Date(currentDate);
@@ -149,6 +197,18 @@ const BookingCalendar = () => {
       return;
     }
 
+    const newBooking: Booking = {
+      id: `booking-${Date.now()}`,
+      deviceId: selectedDevice,
+      userId: currentUser.id,
+      departmentId: currentUser.departmentId,
+      startTime: selectedStartTime,
+      endTime: selectedEndTime,
+      purpose,
+      status: new Date(selectedStartTime) <= new Date() ? 'active' : 'pending',
+      createdAt: new Date().toISOString(),
+    };
+
     addBooking({
       deviceId: selectedDevice,
       userId: currentUser.id,
@@ -158,6 +218,7 @@ const BookingCalendar = () => {
       purpose,
     });
 
+    setLastBooking(newBooking);
     setShowBookingModal(false);
     setShowSuccessModal(true);
     setSelectedStartTime('');
@@ -270,14 +331,15 @@ const BookingCalendar = () => {
   };
 
   const renderDayView = () => {
+    const viewDate = selectedDate || currentDate;
     return (
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         <div className="p-4 border-b border-gray-200 bg-gray-50">
           <div className="text-xl font-bold text-gray-900">
-            {formatDate(currentDate, 'yyyy年MM月dd日 EEEE')}
+            {formatDate(viewDate, 'yyyy年MM月dd日 EEEE')}
           </div>
         </div>
-        <div className="overflow-y-auto max-h-[500px]">
+        <div ref={dayViewRef} className="overflow-y-auto max-h-[500px]">
           {timeSlots.map((slot, index) => {
             const booking = deviceBookings.find(b => {
               const start = parseISO(b.startTime);
@@ -289,15 +351,25 @@ const BookingCalendar = () => {
               selectedEndTime &&
               parseISO(selectedStartTime) <= parseISO(slot.start) &&
               parseISO(selectedEndTime) > parseISO(slot.start);
+            const slotTime = parseISO(slot.start);
+            const isPast = slotTime < new Date();
 
             return (
               <div
                 key={index}
-                className={`flex border-b border-gray-100 last:border-b-0 ${
-                  isSelected ? 'bg-blue-100' : booking ? 'bg-blue-50' : 'hover:bg-gray-50'
-                } cursor-pointer transition-colors`}
+                data-slot-index={index}
+                className={`flex border-b border-gray-100 last:border-b-0 transition-colors ${
+                  isPast
+                    ? 'bg-gray-50 cursor-not-allowed opacity-50'
+                    : isSelected
+                    ? 'bg-blue-100 cursor-pointer'
+                    : booking
+                    ? 'bg-blue-50 cursor-not-allowed'
+                    : 'hover:bg-blue-50 cursor-pointer'
+                }`}
                 onClick={() => {
-                  setSelectedDate(currentDate);
+                  if (isPast || booking) return;
+                  setSelectedDate(viewDate);
                   setSelectedStartTime(slot.start);
                   setSelectedEndTime(slot.end);
                   setConflictMessage(null);
@@ -308,13 +380,17 @@ const BookingCalendar = () => {
                   {formatTime(slot.start)}
                 </div>
                 <div className="flex-1 py-3 px-4">
-                  {booking && (
+                  {booking ? (
                     <div className="text-sm text-blue-700 font-medium">
                       {booking.purpose}
                       <span className="text-xs text-gray-500 ml-2">
                         {formatTime(booking.startTime)} - {formatTime(booking.endTime)}
                       </span>
                     </div>
+                  ) : isPast ? (
+                    <div className="text-sm text-gray-400">已过</div>
+                  ) : (
+                    <div className="text-sm text-green-600 font-medium">可预约</div>
                   )}
                 </div>
               </div>
@@ -536,21 +612,76 @@ const BookingCalendar = () => {
         isOpen={showSuccessModal}
         onClose={() => setShowSuccessModal(false)}
         title="预约成功"
-        size="sm"
+        size="md"
       >
-        <div className="text-center py-4">
-          <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <CheckCircle size={32} className="text-green-600" />
+        <div className="py-4">
+          <div className="text-center mb-6">
+            <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+              <CheckCircle size={32} className="text-green-600" />
+            </div>
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">预约提交成功</h3>
+            <p className="text-gray-500">您的设备预约已成功提交，请按时使用并及时归还</p>
           </div>
-          <h3 className="text-lg font-semibold text-gray-900 mb-2">预约提交成功</h3>
-          <p className="text-gray-500 mb-6">
-            设备：{devices.find(d => d.id === selectedDevice)?.name}
-            <br />
-            时间：{selectedStartTime && formatDateTime(selectedStartTime)} - {selectedEndTime && formatTime(selectedEndTime)}
-          </p>
-          <Button onClick={() => setShowSuccessModal(false)} className="w-full">
-            知道了
-          </Button>
+
+          {lastBooking && (
+            <div className="bg-gray-50 rounded-xl p-4 mb-6">
+              <div className="flex items-start gap-4">
+                {devices.find(d => d.id === lastBooking.deviceId)?.image && (
+                  <img
+                    src={devices.find(d => d.id === lastBooking.deviceId)?.image}
+                    alt={devices.find(d => d.id === lastBooking.deviceId)?.name}
+                    className="w-20 h-20 rounded-lg object-cover"
+                  />
+                )}
+                <div className="flex-1">
+                  <h4 className="font-semibold text-gray-900 mb-2">
+                    {devices.find(d => d.id === lastBooking.deviceId)?.name}
+                  </h4>
+                  <div className="space-y-1 text-sm text-gray-600">
+                    <div className="flex items-center">
+                      <Calendar size={14} className="mr-2 text-gray-400" />
+                      <span>
+                        {formatDateTime(lastBooking.startTime)} - {formatTime(lastBooking.endTime)}
+                      </span>
+                    </div>
+                    <div className="flex items-center">
+                      <Clock size={14} className="mr-2 text-gray-400" />
+                      <span>
+                        时长：{getDurationHours(lastBooking.startTime, lastBooking.endTime)} 小时
+                      </span>
+                    </div>
+                    <div className="flex items-center">
+                      <User size={14} className="mr-2 text-gray-400" />
+                      <span>用途：{lastBooking.purpose}</span>
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <StatusBadge status={lastBooking.status} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex gap-3">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setShowSuccessModal(false)}
+            >
+              继续预约
+            </Button>
+            <Button
+              className="flex-1"
+              onClick={() => {
+                setShowSuccessModal(false);
+                navigate('/my-bookings');
+              }}
+            >
+              <ExternalLink size={16} className="mr-2" />
+              查看我的预约
+            </Button>
+          </div>
         </div>
       </Modal>
     </div>

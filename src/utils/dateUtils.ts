@@ -217,14 +217,14 @@ export const canCancelBooking = (booking: Booking, cancelBeforeHours: number): b
   return differenceInHours(startTime, now) >= cancelBeforeHours;
 };
 
-export const getBookingReminderText = (booking: Booking): string | null => {
+export const getBookingReminderText = (booking: Booking, reminderMinutes: number = 30): string | null => {
   if (booking.status !== 'pending' && booking.status !== 'active') return null;
 
   const now = new Date();
   const endTime = parseISO(booking.endTime);
   const diffMinutes = differenceInMinutes(endTime, now);
 
-  if (diffMinutes > 0 && diffMinutes <= 30) {
+  if (diffMinutes > 0 && diffMinutes <= reminderMinutes) {
     return `距离预约结束还有${diffMinutes}分钟，请准备归还设备`;
   }
 
@@ -233,4 +233,47 @@ export const getBookingReminderText = (booking: Booking): string | null => {
   }
 
   return null;
+};
+
+export interface DeviceAvailability {
+  isAvailableNow: boolean;
+  currentBooking: Booking | null;
+  nextBooking: Booking | null;
+  nextAvailableTime: Date | null;
+}
+
+export const getDeviceAvailability = (bookings: Booking[]): DeviceAvailability => {
+  const now = new Date();
+  const activeBookings = bookings.filter(b => b.status !== 'cancelled' && b.status !== 'completed');
+  
+  const currentBooking = activeBookings.find(b => {
+    const start = parseISO(b.startTime);
+    const end = parseISO(b.endTime);
+    return start <= now && end > now;
+  }) || null;
+
+  const upcomingBookings = activeBookings
+    .filter(b => {
+      const start = parseISO(b.startTime);
+      return start > now;
+    })
+    .sort((a, b) => parseISO(a.startTime).getTime() - parseISO(b.startTime).getTime());
+
+  const nextBooking = upcomingBookings[0] || null;
+
+  let nextAvailableTime: Date | null = null;
+  if (currentBooking) {
+    nextAvailableTime = parseISO(currentBooking.endTime);
+  } else if (nextBooking) {
+    nextAvailableTime = new Date();
+  } else {
+    nextAvailableTime = new Date();
+  }
+
+  return {
+    isAvailableNow: !currentBooking,
+    currentBooking,
+    nextBooking,
+    nextAvailableTime,
+  };
 };
